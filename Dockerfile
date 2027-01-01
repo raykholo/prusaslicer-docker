@@ -86,7 +86,10 @@ RUN cmake .. \
         -DSLIC3R_PCH=OFF \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_PREFIX_PATH=/src/deps/build/destdir/usr/local \
-    && make -j"$(nproc)" PrusaSlicer
+    && make -j"$(nproc)" PrusaSlicer OCCTWrapper \
+    && cp "$(find /src/build -name OCCTWrapper.so -type f | head -n 1)" /src/build/OCCTWrapper.so
+# OCCTWrapper is the module PrusaSlicer loads to open STEP files. It is a target of its own and has to lie beside the binary;
+# without it every STEP fails with "OCCTWrapper.so: cannot open shared object file".
 
 # Sanity-check that the binary built and runs.
 RUN test -x /src/build/src/prusa-slicer \
@@ -117,6 +120,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # See src/CLI/Setup.cpp in upstream.
 RUN mkdir -p /opt/prusaslicer/bin
 COPY --from=builder /src/build/src/prusa-slicer /opt/prusaslicer/bin/prusa-slicer
+COPY --from=builder /src/build/OCCTWrapper.so   /opt/prusaslicer/bin/OCCTWrapper.so
 COPY --from=builder /src/resources              /opt/prusaslicer/resources
 COPY --from=builder /src/.builtfrom             /opt/prusaslicer/.builtfrom
 
@@ -125,6 +129,11 @@ COPY --from=builder /src/.builtfrom             /opt/prusaslicer/.builtfrom
 # notice). Ship the verbatim LICENSE and a SOURCE pointer file that
 # names the exact upstream commit so corresponding source is one click
 # away.
+# A STEP file must really open (a 10 mm cube, made for this test).
+COPY tests/cube.step /tmp/cube.step
+RUN /opt/prusaslicer/bin/prusa-slicer --export-stl --output /tmp/cube.stl /tmp/cube.step \
+    && test -s /tmp/cube.stl && rm /tmp/cube.step /tmp/cube.stl
+
 ARG PRUSASLICER_REF
 COPY --from=builder /src/LICENSE                /opt/prusaslicer/LICENSE
 RUN SHA=$(cat /opt/prusaslicer/.builtfrom) \
